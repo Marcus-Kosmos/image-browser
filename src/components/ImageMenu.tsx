@@ -20,6 +20,10 @@ interface ImageMenuProps {
   onToggleSeries: (id: string) => void;
   onEditHeading: (kind: HeadingKind) => void;
   settings: ImageSettings;
+  /** The folder mixes sizes at random; a size set by hand can be handed back to chance. */
+  mixSizes?: boolean;
+  /** Size picked at random when sizes are mixed and the picture has none of its own. */
+  autoSize?: ImageSize;
   onChange: (change: ImageSettings) => void;
   onOpenChange: (open: boolean) => void;
   /**
@@ -47,6 +51,8 @@ export function ImageMenu({
   onToggleSeries,
   onEditHeading,
   settings,
+  mixSizes = false,
+  autoSize,
   onChange,
   onOpenChange,
   actions,
@@ -104,7 +110,7 @@ export function ImageMenu({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [open]);
 
-  const size = settings.size ?? "medium";
+  const size = settings.size ?? autoSize ?? "medium";
 
   return (
     <>
@@ -157,7 +163,7 @@ export function ImageMenu({
                 <button
                   key={s}
                   aria-pressed={size === s}
-                  onClick={() => onChange({ size: s })}
+                  onClick={() => onChange({ size: mixSizes && settings.size === s ? undefined : s })}
                   className={cn(
                     "rounded-sm px-2 py-1 text-xs font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring",
                     size === s ? "bg-background shadow-sm" : "text-muted-foreground hover:text-foreground",
@@ -168,7 +174,11 @@ export function ImageMenu({
               ))}
             </div>
             <p className="mt-1.5 text-xs text-muted-foreground">
-              {size === "large"
+              {mixSizes
+                ? settings.size
+                  ? "Vald för hand. Klicka på den igen för att slumpa storleken."
+                  : "Slumpad storlek. Välj en för att låsa den."
+                : size === "large"
                 ? "Stor bild tar två rader, med andra bilder bredvid."
                 : size === "small"
                   ? "Två små bilder i följd staplas på varandra."

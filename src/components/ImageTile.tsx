@@ -39,6 +39,10 @@ interface ImageTileProps {
   root: HTMLElement | null;
   settingsKey: string;
   settings: ImageSettings;
+  /** The folder mixes sizes at random. */
+  mixSizes?: boolean;
+  /** Size picked at random when the folder mixes sizes and this picture has none of its own. */
+  autoSize?: ImageSize;
   /** A click; with ⌘ or Shift it selects rather than opens. */
   onOpen: (index: number, e: React.MouseEvent) => void;
   onTrash: (index: number) => void;
@@ -76,6 +80,8 @@ export const ImageTile = memo(function ImageTile({
   root,
   settingsKey,
   settings,
+  mixSizes,
+  autoSize,
   onOpen,
   onTrash,
   onRemove,
@@ -258,6 +264,8 @@ export const ImageTile = memo(function ImageTile({
           onToggleSeries={(id) => onToggleSeries(id, box.index)}
           onEditHeading={(kind) => onEditHeading(box.index, kind)}
           settings={settings}
+          mixSizes={mixSizes}
+          autoSize={autoSize}
           onChange={(change) => onChange(settingsKey, change)}
           onOpenChange={setMenuOpen}
           actions={

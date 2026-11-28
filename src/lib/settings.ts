@@ -66,6 +66,8 @@ export interface FolderSettings {
   accent?: string;
   frame: Frame;
   shadow: Shadow;
+  /** Pictures without a size of their own get a random mix of small, medium and large, the same each time. */
+  mixSizes?: boolean;
   /** Keyed by file name for a single folder (so settings survive moving it), by path for several folders. */
   images: Record<string, ImageSettings>;
 }

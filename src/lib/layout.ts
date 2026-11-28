@@ -298,3 +298,147 @@ export function paginate(layout: JustifiedLayout, pageWidth: number, pageHeight:
   flush();
   return pages;
 }
+
+/** A stable number in [0, 1) for a text, so a picture gets the same random size every time. */
+export function seeded(text: string): number {
+  // FNV-1a, then a final mix so similar names don't give similar numbers.
+  let h = 0x811c9dc5;
+  for (let i = 0; i < text.length; i++) {
+    h ^= text.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  h ^= h >>> 16;
+  h = Math.imul(h, 0x45d9f3b);
+  h ^= h >>> 16;
+  return (h >>> 0) / 4294967296;
+}
+
+export interface MixItem {
+  /** Stable identity of the picture, such as its path. */
+  key: string;
+  aspectRatio: number;
+  /** Size the picture was given by hand; it is kept. */
+  size?: ItemSize;
+  header?: number;
+  section?: number;
+}
+
+/** Share of pictures that become large, and that start a pair of small ones. */
+const LARGE_SHARE = 0.16;
+const SMALL_SHARE = 0.18;
+/** Pictures after a large one before the next may be large, so large ones never crowd each other. */
+const LARGE_SPACING = 6;
+/** A large picture needs this many pictures after it to fill the two rows beside it. */
+const LARGE_FOLLOWERS = 4;
+
+/**
+ * Picks a mix of small, medium and large for pictures without a size of their own. Each picture's
+ * size comes from its key, so it stays the same between renders. Large pictures only go where enough
+ * pictures follow to fill beside them, are spaced apart and are never panoramas; small pictures come
+ * in pairs, which stack in one column. That keeps the rows whole, without holes.
+ */
+export function mixedSizes(items: MixItem[]): ItemSize[] {
+  const sizes: ItemSize[] = items.map((it) => it.size ?? "medium");
+  // Where each section ends: a page heading starts a new one.
+  const sectionEnd: number[] = new Array(items.length);
+  let end = items.length;
+  for (let i = items.length - 1; i >= 0; i--) {
+    sectionEnd[i] = end;
+    if (items[i].section) end = i;
+  }
+
+  let sinceLarge = LARGE_SPACING;
+  for (let i = 0; i < items.length; i++) {
+    const it = items[i];
+    if (it.section) sinceLarge = LARGE_SPACING;
+    if (it.size) {
+      sinceLarge = it.size === "large" ? 0 : sinceLarge + 1;
+      continue;
+    }
+    const r = seeded(it.key);
+    const ratio = it.aspectRatio;
+    if (
+      r < LARGE_SHARE &&
+      sinceLarge >= LARGE_SPACING &&
+      ratio >= 0.55 &&
+      ratio <= 1.7 &&
+      sectionEnd[i] - i - 1 >= LARGE_FOLLOWERS
+    ) {
+      sizes[i] = "large";
+      sinceLarge = 0;
+      continue;
+    }
+    const next = items[i + 1];
+    if (
+      r < LARGE_SHARE + SMALL_SHARE &&
+      next &&
+      !next.size &&
+      !next.section &&
+      !it.header &&
+      !next.header &&
+      // Two of the same shape stack neatly; a wide one on a tall one makes a lopsided column.
+      (ratio >= 1.1) === (next.aspectRatio >= 1.1) &&
+      Math.max(ratio, next.aspectRatio) / Math.min(ratio, next.aspectRatio) <= 1.5 &&
+      [ratio, next.aspectRatio].every((a) => a >= 0.6 && a <= 2)
+    ) {
+      sizes[i] = sizes[i + 1] = "small";
+      sinceLarge += 2;
+      i++;
+      continue;
+    }
+    sinceLarge++;
+  }
+  return sizes;
+}
+
+/**
+ * The random mix from `mixedSizes`, checked against the real layout: a large picture whose band comes out
+ * far too tall or squeezes the pictures beside it, or a small picture that ends up a crumb, goes back to
+ * medium. Sizes set by hand are never changed.
+ */
+export function tidyMixedSizes(items: MixItem[], containerWidth: number, rowHeight: number, gap: number): ItemSize[] {
+  const sizes = mixedSizes(items);
+  const h = rowHeight;
+  const auto = (i: number) => !items[i].size;
+  const toMedium = (i: number) => {
+    if (sizes[i] === "small") {
+      // Its whole run of small pictures, so none is left alone.
+      let a = i;
+      let b = i;
+      while (a > 0 && sizes[a - 1] === "small" && auto(a - 1)) a--;
+      while (b < sizes.length - 1 && sizes[b + 1] === "small" && auto(b + 1)) b++;
+      for (let k = a; k <= b; k++) sizes[k] = "medium";
+    } else sizes[i] = "medium";
+  };
+
+  for (let pass = 0; pass < 10; pass++) {
+    const layout = justifiedLayout(
+      items.map((it, i) => ({ aspectRatio: it.aspectRatio, size: sizes[i], header: it.header, section: it.section })),
+      containerWidth,
+      h,
+      gap,
+    );
+    let changed = false;
+    for (const row of layout.rows) {
+      const large = row.boxes.find((b) => sizes[b.index] === "large" && auto(b.index) && b.height === row.height);
+      for (const box of row.boxes) {
+        const i = box.index;
+        if (!auto(i)) continue;
+        if (sizes[i] === "large" && (box.height > 2.6 * h || box.height < 1.4 * h || box.width > 0.7 * containerWidth)) {
+          toMedium(i);
+          changed = true;
+        } else if (sizes[i] === "small" && Math.min(box.width, box.height) < 0.3 * h) {
+          toMedium(i);
+          changed = true;
+        } else if (large && box !== large && sizes[i] !== "small" && box.height < 0.45 * h) {
+          // Squeezed beside a large picture: the large one gives way.
+          toMedium(large.index);
+          changed = true;
+          break;
+        }
+      }
+    }
+    if (!changed) break;
+  }
+  return sizes;
+}

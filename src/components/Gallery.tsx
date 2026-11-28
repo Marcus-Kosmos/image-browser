@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } fr
 import { ChevronDown, ChevronUp, Plus } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import type { ImageEntry } from "@/lib/api";
-import { justifiedLayout, paginate, rowHeightForPage, type LayoutBox } from "@/lib/layout";
+import { justifiedLayout, paginate, tidyMixedSizes, rowHeightForPage, type LayoutBox } from "@/lib/layout";
 import { resolveReveal } from "@/lib/reveal";
 import type { Tag } from "@/lib/filter";
 import type { Series } from "@/lib/library";
@@ -168,19 +168,19 @@ export function Gallery({
     return () => observer.disconnect();
   }, [root]);
 
-  const items = useMemo(
-    () =>
-      images.map((img) => {
-        const own = settings.images[imageKey(img)];
-        return {
-          aspectRatio: img.width / img.height,
-          size: own?.size,
-          header: own?.heading ? IMAGE_HEADING_HEIGHT[own.heading.level] : undefined,
-          section: own?.pageHeading ? PAGE_HEADING_HEIGHT[own.pageHeading.level] : undefined,
-        };
-      }),
-    [images, imageKey, settings.images],
-  );
+  const items = useMemo(() => {
+    const own = images.map((img) => {
+      const mine = settings.images[imageKey(img)];
+      return {
+        key: img.path,
+        aspectRatio: img.width / img.height,
+        size: mine?.size,
+        header: mine?.heading ? IMAGE_HEADING_HEIGHT[mine.heading.level] : undefined,
+        section: mine?.pageHeading ? PAGE_HEADING_HEIGHT[mine.pageHeading.level] : undefined,
+      };
+    });
+    return own;
+  }, [images, imageKey, settings.images]);
 
   const pageBottom = PAGE_PADDING_Y + (settings.showPageNumbers ? PAGE_NUMBER_SPACE : 0);
   const pageContent = {
@@ -188,13 +188,14 @@ export function Gallery({
     height: size.height - PAGE_PADDING_Y - pageBottom,
   };
 
-  const layout = useMemo(() => {
-    if (pagesMode) {
-      const rh = rowHeightForPage(pageContent.height, rowHeight, GAP);
-      return justifiedLayout(items, pageContent.width, rh, GAP);
-    }
-    return justifiedLayout(items, size.width - FLOW_PADDING * 2, rowHeight, GAP);
-  }, [pagesMode, items, size.width, pageContent.width, pageContent.height, rowHeight]);
+  /** With mixed sizes, each picture without a size of its own gets one at random, checked against the width. */
+  const { layout, autoSizes } = useMemo(() => {
+    const width = pagesMode ? pageContent.width : size.width - FLOW_PADDING * 2;
+    const rh = pagesMode ? rowHeightForPage(pageContent.height, rowHeight, GAP) : rowHeight;
+    const sized = settings.mixSizes && width > 0 ? tidyMixedSizes(items, width, rh, GAP) : null;
+    const laid = sized ? items.map((it, i) => ({ ...it, size: sized[i] })) : items;
+    return { layout: justifiedLayout(laid, width, rh, GAP), autoSizes: sized };
+  }, [pagesMode, items, size.width, pageContent.width, pageContent.height, rowHeight, settings.mixSizes]);
 
   const flowAdd = useMemo(() => {
     if (!onAdd || pagesMode) return null;
@@ -538,6 +539,8 @@ export function Gallery({
         root={root}
         settingsKey={key}
         settings={imageSettings}
+        mixSizes={settings.mixSizes}
+        autoSize={autoSizes && !imageSettings.size ? autoSizes[box.index] : undefined}
         onOpen={clickTile}
         onTrash={onTrash}
         onRemove={onRemove}
