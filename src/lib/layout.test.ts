@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { justifiedLayout, paginate, rowHeightForPage } from "./layout";
+import { justifiedLayout, mixedSizes, tidyMixedSizes, paginate, rowHeightForPage } from "./layout";
 
 describe("justifiedLayout", () => {
   it("fills full rows edge to edge", () => {
@@ -195,4 +195,77 @@ describe("headings", () => {
     expect(page.boxes[0].y).toBeGreaterThanOrEqual(page.section!.y + page.section!.height - 0.01);
     expect(pages.flatMap((p) => p.boxes.map((b) => b.index))).toEqual(ratios.map((_, i) => i));
   });
+});
+
+describe("mixedSizes", () => {
+  const many = (n: number, ratio = 1.5) =>
+    Array.from({ length: n }, (_, i) => ({ key: `/bilder/IMG_${1000 + i}.jpg`, aspectRatio: ratio }));
+
+  it("gives the same sizes every time", () => {
+    expect(mixedSizes(many(60))).toEqual(mixedSizes(many(60)));
+  });
+
+  it("mixes all three sizes", () => {
+    const sizes = mixedSizes(many(200));
+    for (const s of ["small", "medium", "large"] as const) expect(sizes).toContain(s);
+    const share = (s: string) => sizes.filter((x) => x === s).length / sizes.length;
+    expect(share("medium")).toBeGreaterThan(0.35);
+  });
+
+  it("keeps sizes set by hand", () => {
+    const items = many(40).map((it, i) => (i === 3 ? { ...it, size: "large" as const } : i === 4 ? { ...it, size: "medium" as const } : it));
+    const sizes = mixedSizes(items);
+    expect(sizes[3]).toBe("large");
+    expect(sizes[4]).toBe("medium");
+  });
+
+  it("puts small pictures in pairs and keeps large ones apart", () => {
+    const sizes = mixedSizes(many(300));
+    let run = 0;
+    let lastLarge = -100;
+    sizes.forEach((s, i) => {
+      if (s === "small") run++;
+      else {
+        expect(run % 2).toBe(0);
+        run = 0;
+      }
+      if (s === "large") {
+        expect(i - lastLarge).toBeGreaterThan(6);
+        expect(i).toBeLessThan(sizes.length - 4);
+        lastLarge = i;
+      }
+    });
+  });
+
+  it("never makes a panorama large", () => {
+    expect(mixedSizes(many(100, 3))).not.toContain("large");
+  });
+
+  it("fills every full row edge to edge", () => {
+    const ratios = Array.from({ length: 120 }, (_, i) => [1.5, 0.67, 1, 1.33, 0.75, 1.78][i % 6]);
+    const items = ratios.map((aspectRatio, i) => ({ key: `/a/${i}.jpg`, aspectRatio }));
+    const sizes = mixedSizes(items);
+    const { rows } = justifiedLayout(items.map((it, i) => ({ aspectRatio: it.aspectRatio, size: sizes[i] })), 1200, 220, 8);
+    for (const row of rows.slice(0, -1)) {
+      const right = Math.max(...row.boxes.map((b) => b.x + b.width));
+      expect(right).toBeCloseTo(1200, 3);
+    }
+  });
+});
+
+describe("tidyMixedSizes", () => {
+  const demo = [1.5, 0.67, 1, 1.33, 0.75, 1.78, 2.4, 0.8, 1.5, 1.25, 0.56];
+  for (const [width, h] of [[1180, 220], [1600, 180], [900, 300], [700, 140]]) {
+    it(`keeps every picture a sensible size at ${width} wide`, () => {
+      const items = Array.from({ length: 200 }, (_, i) => ({ key: `/Demo/Bilder/IMG_${String(i).padStart(4, "0")}.jpg`, aspectRatio: demo[(i * 7) % demo.length] }));
+      const sizes = tidyMixedSizes(items, width, h, 8);
+      expect(sizes).toContain("large");
+      expect(sizes).toContain("small");
+      const { rows } = justifiedLayout(items.map((it, i) => ({ aspectRatio: it.aspectRatio, size: sizes[i] })), width, h, 8);
+      for (const box of rows.flatMap((r) => r.boxes)) {
+        if (sizes[box.index] === "large") expect(box.height).toBeLessThanOrEqual(2.6 * h);
+        if (sizes[box.index] === "small") expect(Math.min(box.width, box.height)).toBeGreaterThanOrEqual(0.3 * h);
+      }
+    });
+  }
 });

@@ -1,4 +1,4 @@
-import { ArrowUp, FolderOpen, FolderTree, Globe, Hash, ImagePlus, Images, Info, PanelLeft, Puzzle, RectangleHorizontal, RefreshCw, Rows3, Sparkles } from "lucide-react";
+import { ArrowUp, FolderOpen, FolderTree, Globe, Hash, ImagePlus, Info, LayoutDashboard, PanelLeft, Puzzle, RectangleHorizontal, RefreshCw, Rows3, Sparkles } from "lucide-react";
 import { AppearanceMenu } from "@/components/AppearanceMenu";
 import { FilterBar } from "@/components/FilterBar";
 import { Button } from "@/components/ui/button";
@@ -247,8 +247,22 @@ export function Toolbar({
           <div className="mx-1 h-6 w-px bg-border" aria-hidden />
         </>
       )}
+      <Button
+        variant="ghost"
+        size="icon-sm"
+        className={cn("shrink-0", settings.mixSizes ? ON : "text-muted-foreground")}
+        onClick={() => onSettingsChange({ mixSizes: !settings.mixSizes })}
+        aria-pressed={!!settings.mixSizes}
+        title={
+          settings.mixSizes
+            ? "Blandade storlekar är på: bilderna får slumpvis stor, mellan eller liten storlek. Klicka för lika stora."
+            : "Blanda storlekar: ge bilderna slumpvis stor, mellan eller liten storlek"
+        }
+        aria-label="Blanda storlekar"
+      >
+        <LayoutDashboard />
+      </Button>
       <label className="flex items-center gap-2 text-muted-foreground" title="Storlek på förhandsvisningar">
-        <Images className="size-4" aria-hidden />
         <span className="sr-only">Storlek på förhandsvisningar</span>
         <input
           type="range"
